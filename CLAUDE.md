@@ -49,7 +49,10 @@ feature work.
    refused by default, not permitted by oversight.
 3. **`_check` runs before the connection.** A refused call must reach nothing and
    cost nothing. The tests assert this by calling `_check` on a client that was never
-   connected.
+   connected. `_check_paths` follows the same rule. There is one exception:
+   `_check_relation_values` needs field types to refuse `["user_ids", "=", "admin"]`,
+   so with an allow-list set it may connect and call `fields_get` on the model already
+   allowed. Nothing else may reach Odoo before a refusal.
 4. **Results are capped.** `HARD_MAX_RECORDS` is a ceiling a caller cannot raise.
 5. **Tool arguments are validated before `get_client()`.** Otherwise a malformed
    domain is reported as a connection or config error and the model fixes the wrong

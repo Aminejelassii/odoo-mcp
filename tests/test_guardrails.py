@@ -80,6 +80,111 @@ class TestAllowList:
             client._check("ir.config_parameter", "search_read")
 
 
+class TestAllowListPaths:
+    """A path such as ``user_ids.login`` queries res.users from res.partner."""
+
+    @pytest.fixture(autouse=True)
+    def no_connection(self, monkeypatch):
+        """These go through ``execute``, so a regression would reach the network."""
+        monkeypatch.setattr(OdooClient, "connect", lambda self: pytest.fail("tried to connect"))
+
+    @pytest.mark.parametrize(
+        "domain",
+        [
+            [["user_ids.login", "=", "admin"]],
+            ["|", ["name", "=", "x"], ["user_ids.login", "=", "admin"]],
+            ["!", "!", ["user_ids.login", "=", "admin"]],
+            [["user_ids", "any", [["login", "=", "admin"]]]],
+            [["user_ids", "NOT ANY", [["login", "=", "admin"]]]],
+        ],
+    )
+    def test_a_domain_cannot_reach_a_model_outside_the_list(self, domain):
+        client = make_client(allowed_models=("res.partner",))
+        with pytest.raises(OdooError, match="related model"):
+            client.execute("res.partner", "search_count", [domain])
+        with pytest.raises(OdooError, match="related model"):
+            client.execute("res.partner", "read_group", [], {"domain": domain})
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"fields": ["user_id.login"]},
+            {"groupby": ["user_id.login"]},
+            {"order": "user_id.login desc"},
+        ],
+    )
+    def test_other_arguments_cannot_reach_it_either(self, kwargs):
+        client = make_client(allowed_models=("res.partner",))
+        with pytest.raises(OdooError, match="related model"):
+            client.execute("res.partner", "search_read", [[]], kwargs)
+
+    def test_dots_in_values_are_not_paths(self):
+        client = make_client(allowed_models=("res.partner",))
+        domain = [["email", "in", ["a@example.com", "b@example.com", "c@example.com"]]]
+        client._check_paths([domain], {"fields": ["name"], "order": "name"})  # does not raise
+
+    def test_paths_are_legal_without_an_allow_list(self):
+        make_client()._check_paths([[["country_id.code", "=", "US"]]], {})  # does not raise
+
+
+class FakeModels:
+    """Stands in for the XML-RPC proxy and records which methods reach Odoo."""
+
+    TYPES = {"name": "char", "user_ids": "one2many", "user_id": "many2one"}
+
+    def __init__(self):
+        self.methods = []
+
+    def execute_kw(self, db, uid, password, model, method, args, kwargs):
+        self.methods.append(method)
+        if method == "fields_get":
+            return {name: {"type": self.TYPES[name]} for name in args[0] if name in self.TYPES}
+        return 1
+
+
+class TestAllowListRelationValues:
+    """``["user_ids", "=", "admin"]`` makes Odoo search res.users by login."""
+
+    @pytest.fixture
+    def odoo(self, monkeypatch):
+        fake = FakeModels()
+        monkeypatch.setattr(OdooClient, "connect", lambda self: setattr(self, "_models", fake))
+        return fake
+
+    @pytest.mark.parametrize(
+        "condition",
+        [
+            ["user_ids", "=", "admin"],
+            ["user_ids", "ilike", "adm"],
+            ["user_id", "in", ["admin", "demo"]],
+            ["user_id", "in", [2, "admin"]],
+        ],
+    )
+    def test_a_relation_cannot_be_matched_by_text(self, odoo, condition):
+        client = make_client(allowed_models=("res.partner",))
+        domain = ["|", ["name", "=", "x"], condition]
+        with pytest.raises(OdooError, match="numeric ids"):
+            client.execute("res.partner", "search_count", [domain])
+        with pytest.raises(OdooError, match="numeric ids"):
+            client.execute("res.partner", "read_group", [], {"domain": domain})
+        assert set(odoo.methods) == {"fields_get"}
+
+    @pytest.mark.parametrize("value", [2, [2, 3], False, None])
+    def test_ids_pass_without_a_schema_lookup(self, odoo, value):
+        client = make_client(allowed_models=("res.partner",))
+        client.execute("res.partner", "search_count", [[["user_id", "=", value]]])
+        assert odoo.methods == ["search_count"]
+
+    def test_text_fields_still_accept_text(self, odoo):
+        client = make_client(allowed_models=("res.partner",))
+        client.execute("res.partner", "search_count", [[["name", "ilike", "acme"]]])
+        assert odoo.methods == ["fields_get", "search_count"]
+
+    def test_relations_match_by_text_without_an_allow_list(self, odoo):
+        make_client().execute("res.partner", "search_count", [[["user_ids", "=", "admin"]]])
+        assert odoo.methods == ["search_count"]
+
+
 class TestFaultCleaning:
     def test_the_last_line_of_a_traceback_is_kept(self):
         import xmlrpc.client

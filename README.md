@@ -32,8 +32,11 @@ Three layers, each of which can stand on its own.
 set deliberately. The check is an allow-list of read methods, not a deny-list of
 write ones, so a method nobody anticipated is refused rather than waved through.
 
-**An optional allow-list of models.** Set `ODOO_MCP_ALLOWED_MODELS` and everything
-else becomes invisible, `ir.config_parameter` and `res.users` included.
+**An optional allow-list of models.** Set `ODOO_MCP_ALLOWED_MODELS` and no other model
+can be queried, `ir.config_parameter` and `res.users` included. That covers going
+through a relation: `country_id.code`, the `any` operator and matching a relation by
+text are refused, so filter relations by id. The display name of a related record still
+shows, because Odoo returns it with the relation: `user_id: Marc Demo (#5)`.
 
 **Odoo's own access rules.** The server authenticates as a real Odoo user and every
 call goes through `execute_kw`, so record rules and field-level access still apply.
@@ -99,14 +102,126 @@ rather than using the account password.
 }
 ```
 
-## Asking it things
+## Example session
 
-Once connected, questions are asked in plain language and the model builds the
-domain:
+Real output, copied from the server running over stdio against a local Odoo 19 with
+the Sales and CRM demo data. The only edits are the cuts, marked `[... n lines cut ...]`.
 
-- *Which customers in Belgium ordered more than 10 000 € last quarter?*
-- *What is the total of the open invoices, by salesperson?*
-- *Show me the fields on `sale.order.line`.*
+Find the model:
+
+```text
+> odoo_list_models(contains='sale.order')
+
+5 models:
+  sale.order - Sales Order
+  sale.order.discount - Discount Wizard
+  sale.order.line - Sales Order Line
+  sale.order.template - Quotation Template
+  sale.order.template.line - Quotation Template Line
+```
+
+Read its schema:
+
+```text
+> odoo_inspect_model(model='sale.order')
+
+102 fields on sale.order:
+  [... 13 lines cut ...]
+  amount_invoiced (monetary) - Already invoiced [readonly]
+  amount_paid (float) - Payment Transactions Amount [readonly]
+  amount_tax (monetary) - Taxes [readonly]
+  amount_to_invoice (monetary) - Un-invoiced Balance [readonly]
+  amount_total (monetary) - Total [readonly]
+  amount_undiscounted (float) - Amount Before Discount [readonly]
+  amount_untaxed (monetary) - Untaxed Amount [readonly]
+  [... 13 lines cut ...]
+  date_order (datetime) - Order Date [required]
+  [... 31 lines cut ...]
+  order_line (one2many) - Order Lines -> sale.order.line
+  [... 2 lines cut ...]
+  partner_id (many2one) - Customer -> res.partner [required]
+  [... 19 lines cut ...]
+  state (selection) - Status [readonly] [draft, sent, sale, cancel]
+  [... 8 lines cut ...]
+  user_id (many2one) - Salesperson -> res.users
+  [... 4 lines cut ...]
+```
+
+Search, count, and group:
+
+```text
+> odoo_search(model='res.partner', domain='[["is_company", "=", true], ["country_id.code", "=", "US"]]', fields='name,city,country_id,email,phone', limit=3, order='name')
+
+3 of 8 res.partner records (narrow the domain to see others):
+
+  id: 9
+  name: Acme Corporation
+  city: Pleasant Hill
+  country_id: United States (#233)
+  email: info@agrolait.com
+  phone: (603)-996-3829
+
+  id: 15
+  name: Azure Interior
+  city: Fremont
+  country_id: United States (#233)
+  email: vauxoo@yourcompany.example.com
+  phone: +58 212 681 0538
+
+  id: 16
+  name: Lumber Inc
+  city: Stockton
+  country_id: United States (#233)
+  email: lumber-inv92@example.com
+  phone: (828)-316-0593
+```
+
+```text
+> odoo_count(model='res.partner', domain='[["is_company", "=", true], ["country_id.code", "=", "US"]]')
+
+8 res.partner records match.
+```
+
+```text
+> odoo_group(model='sale.order', groupby='state', aggregates='amount_total:sum')
+
+4 sale.order grouped by state records:
+
+  state: draft
+  state_count: 4
+  amount_total: 5470.0
+  __domain: ['state', '=', 'draft']
+
+  state: sent
+  state_count: 1
+  amount_total: 1740.0
+  __domain: ['state', '=', 'sent']
+
+  state: sale
+  state_count: 15
+  amount_total: 17670.5
+  __domain: ['state', '=', 'sale']
+
+  state_count: 0
+  state: cancel
+  __domain: ['state', '=', 'cancel']
+```
+
+A malformed domain says what is wrong with it:
+
+```text
+> odoo_count(model='sale.order', domain='[["state", "=", "sale"')
+
+Error: domain is not valid JSON (Expecting ',' delimiter). Example: [["state", "=", "sale"], ["amount_total", ">", 1000]]
+```
+
+With `ODOO_MCP_ALLOWED_MODELS=res.partner`, any other model is refused:
+
+```text
+> odoo_search(model='res.users', limit=1)
+
+Error: model 'res.users' is not in the allow-list (res.partner)
+```
 
 ## Compatibility
 
@@ -124,7 +239,9 @@ ruff check .
 
 The tests run without an Odoo instance. The guardrails are tested by asserting that
 they raise before a connection is ever opened, which is also the property that
-matters: a refused call must cost nothing and reach nothing.
+matters: a refused call must cost nothing and reach nothing. The one exception is text
+matched against a relation under an allow-list, where the server first reads the field
+types of the allowed model.
 
 ## Licence
 

@@ -185,26 +185,58 @@ Search, count, and group:
 ```text
 > odoo_group(model='sale.order', groupby='state', aggregates='amount_total:sum')
 
-4 sale.order grouped by state records:
+3 sale.order grouped by state records:
 
   state: draft
-  state_count: 4
+  __count: 4
   amount_total: 5470.0
   __domain: ['state', '=', 'draft']
 
-  state: sent
-  state_count: 1
-  amount_total: 1740.0
-  __domain: ['state', '=', 'sent']
-
   state: sale
-  state_count: 15
+  __count: 15
   amount_total: 17670.5
   __domain: ['state', '=', 'sale']
 
-  state_count: 0
-  state: cancel
-  __domain: ['state', '=', 'cancel']
+  state: sent
+  __count: 1
+  amount_total: 1740.0
+  __domain: ['state', '=', 'sent']
+```
+
+```text
+> odoo_group(model='sale.order', groupby='state,user_id', aggregates='amount_total:sum')
+
+5 sale.order grouped by state, user_id records:
+
+  state: draft
+  user_id: Marc Demo (#5)
+  __count: 2
+  amount_total: 2145.0
+  __domain: &, ['state', '=', 'draft'], ['user_id', '=', 5]
+
+  state: draft
+  user_id: Mitchell Admin (#2)
+  __count: 2
+  amount_total: 3325.0
+  __domain: &, ['state', '=', 'draft'], ['user_id', '=', 2]
+
+  state: sale
+  user_id: Marc Demo (#5)
+  __count: 11
+  amount_total: 10027.0
+  __domain: &, ['state', '=', 'sale'], ['user_id', '=', 5]
+
+  state: sale
+  user_id: Mitchell Admin (#2)
+  __count: 4
+  amount_total: 7643.5
+  __domain: &, ['state', '=', 'sale'], ['user_id', '=', 2]
+
+  state: sent
+  user_id: Mitchell Admin (#2)
+  __count: 1
+  amount_total: 1740.0
+  __domain: &, ['state', '=', 'sent'], ['user_id', '=', 2]
 ```
 
 A malformed domain says what is wrong with it:

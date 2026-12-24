@@ -167,8 +167,25 @@ class OdooClient:
         self._check_relation_values(model, args or [], kwargs or {})
         return self._call(model, method, args or [], kwargs or {})
 
+    def list_models(self, contains: str, limit: int) -> tuple[list[dict[str, Any]], int]:
+        """The models this server may query, and how many there are in total.
+
+        Discovery has to work with an allow-list that leaves ``ir.model`` out, so
+        this reads it without ``_check``. The domain is built here and pinned to
+        the allowed names, so it reveals nothing the operator did not list.
+        """
+        domain: list[Any] = [["model", "like", contains]] if contains else []
+        if self.config.allowed_models:
+            domain.append(["model", "in", sorted(self.config.allowed_models)])
+
+        self.connect()
+        options = {"fields": ["model", "name"], "limit": limit, "order": "model"}
+        records = self._call("ir.model", "search_read", [domain], options)
+        total = self._call("ir.model", "search_count", [domain], {})
+        return records, total
+
     def _call(self, model: str, method: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
-        """The bare XML-RPC call. Only ``execute`` and its checks may use it."""
+        """The bare XML-RPC call. Callers must enforce the guardrails first."""
         try:
             return self._models.execute_kw(
                 self.config.db,

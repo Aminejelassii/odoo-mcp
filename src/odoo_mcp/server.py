@@ -85,18 +85,14 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempot
 )
 def odoo_list_models(contains: str = "") -> str:
     def run() -> str:
-        domain: list[Any] = []
-        if contains.strip():
-            domain = [["model", "like", contains.strip()]]
-        records = get_client().execute(
-            "ir.model",
-            "search_read",
-            [domain],
-            {"fields": ["model", "name"], "limit": max_records(), "order": "model"},
-        )
+        records, total = get_client().list_models(contains.strip(), max_records())
         if not records:
             return f"No model matches {contains!r}."
-        lines = [f"{len(records)} models:"]
+        shown = len(records)
+        if total > shown:
+            lines = [f"{shown} of {total} models (use contains to see others):"]
+        else:
+            lines = [f"{shown} model{'s' if shown > 1 else ''}:"]
         lines += [f"  {item['model']} - {item['name']}" for item in records]
         return "\n".join(lines)
 
@@ -177,14 +173,23 @@ def odoo_group(model: str, groupby: str, aggregates: str = "", domain: str = "")
         groups = _parse_fields(groupby)
         if not groups:
             return "Error: groupby needs at least one field name."
+        ceiling = max_records()
         kwargs: dict[str, Any] = {
             "domain": _parse_domain(domain),
             "fields": _parse_fields(aggregates),
             "groupby": groups,
-            "limit": max_records(),
+            # One more than we show, the only way to know that groups were held back.
+            "limit": ceiling + 1,
+            # Odoo's default is lazy: it groups by the first field and ignores the rest.
+            "lazy": False,
         }
         rows = get_client().execute(model, "read_group", [], kwargs)
-        return render_records(f"{model} grouped by {', '.join(groups)}", rows)
+        text = render_records(f"{model} grouped by {', '.join(groups)}", rows[:ceiling])
+        if len(rows) > ceiling:
+            text += (
+                f"\n\nOnly the first {ceiling} groups are shown. Narrow the domain to see others."
+            )
+        return text
 
     return _guard(run)
 

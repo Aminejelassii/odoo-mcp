@@ -13,6 +13,7 @@ import asyncio
 import pytest
 
 from odoo_mcp import server as srv
+from odoo_mcp.odoo_client import OdooClient, OdooConfig
 
 ODOO_VARS = [
     "ODOO_URL",
@@ -95,6 +96,78 @@ class TestArgumentChecks:
 
     def test_whitespace_only_groupby_counts_as_empty(self):
         assert "at least one field" in srv.odoo_group("res.partner", "  ,  ")
+
+
+class FakeModels:
+    """Stands in for the XML-RPC proxy: canned replies, and a record of the calls."""
+
+    def __init__(self, **replies):
+        self.replies = replies
+        self.calls = []
+
+    def execute_kw(self, db, uid, password, model, method, args, kwargs):
+        self.calls.append((model, method, args, kwargs))
+        reply = self.replies[method]
+        return reply[: kwargs["limit"]] if isinstance(reply, list) else reply
+
+
+@pytest.fixture
+def connect(monkeypatch):
+    """Install a client that is already connected to the given fake."""
+
+    def install(fake, allowed_models=()):
+        config = OdooConfig("http://localhost", "d", "u", "p", allowed_models=allowed_models)
+        client = OdooClient(config)
+        client._uid, client._models = 2, fake
+        monkeypatch.setattr(srv, "_client", client)
+        return fake
+
+    return install
+
+
+class TestGroup:
+    def test_every_groupby_field_is_used(self, connect):
+        """Odoo groups by the first field only unless lazy is turned off."""
+        fake = connect(FakeModels(read_group=[{"state": "sale", "__count": 1}]))
+        srv.odoo_group("sale.order", "state,user_id")
+        kwargs = fake.calls[0][3]
+        assert kwargs["groupby"] == ["state", "user_id"]
+        assert kwargs["lazy"] is False
+
+    def test_held_back_groups_are_announced(self, connect, monkeypatch):
+        monkeypatch.setenv("ODOO_MCP_MAX_RECORDS", "2")
+        connect(FakeModels(read_group=[{"state": name} for name in ("a", "b", "c")]))
+        result = srv.odoo_group("sale.order", "state")
+        assert "Only the first 2 groups" in result
+        assert "state: c" not in result
+
+    def test_a_complete_result_announces_nothing(self, connect, monkeypatch):
+        monkeypatch.setenv("ODOO_MCP_MAX_RECORDS", "2")
+        connect(FakeModels(read_group=[{"state": name} for name in ("a", "b")]))
+        assert "Only the first" not in srv.odoo_group("sale.order", "state")
+
+
+class TestListModels:
+    PARTNER = {"model": "res.partner", "name": "Contact"}
+
+    def test_held_back_models_are_announced(self, connect):
+        connect(FakeModels(search_read=[self.PARTNER], search_count=401))
+        assert srv.odoo_list_models().startswith("1 of 401 models")
+
+    def test_a_complete_list_announces_nothing(self, connect):
+        connect(FakeModels(search_read=[self.PARTNER], search_count=1))
+        assert srv.odoo_list_models().startswith("1 model:")
+
+    def test_an_allow_list_without_ir_model_still_lists_its_models(self, connect):
+        fake = connect(FakeModels(search_read=[self.PARTNER], search_count=1), ("res.partner",))
+        assert "res.partner - Contact" in srv.odoo_list_models("res")
+        for _, _, args, _ in fake.calls:
+            assert ["model", "in", ["res.partner"]] in args[0]
+
+    def test_ir_model_itself_stays_refused(self, connect):
+        fake = connect(FakeModels(), ("res.partner",))
+        assert "not in the allow-list" in srv.odoo_search("ir.model")
+        assert fake.calls == []
 
 
 class TestHelpers:

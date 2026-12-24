@@ -80,6 +80,12 @@ def render_record(record: dict[str, Any]) -> str:
     for name, value in record.items():
         if name == "id":
             continue
+        # read_group adds its own keys to each group. The count is an answer; the
+        # others, such as __domain, are plumbing for the web client.
+        if name == "__count":
+            name = "count"
+        elif name.startswith("__"):
+            continue
         rendered = render_value(value)
         if rendered is not None:
             lines.append(f"  {name}: {rendered}")

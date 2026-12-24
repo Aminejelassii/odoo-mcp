@@ -76,6 +76,36 @@ class TestRenderRecord:
         assert "empty" in render_record({"ref": False, "comment": ""})
 
 
+class TestRenderGroup:
+    """Groups as read_group returns them, internal keys included."""
+
+    GROUP = {
+        "state": "draft",
+        "user_id": [5, "Marc Demo"],
+        "__count": 2,
+        "amount_total": 2145.0,
+        "__domain": ["&", ["state", "=", "draft"], ["user_id", "=", 5]],
+    }
+
+    def test_the_domain_of_a_group_is_not_shown(self):
+        assert "domain" not in render_record(self.GROUP)
+
+    def test_the_count_of_a_group_loses_its_underscores(self):
+        lines = render_record(self.GROUP).splitlines()
+        assert "  count: 2" in lines
+        assert "__count" not in render_record(self.GROUP)
+
+    def test_any_other_internal_key_is_not_shown(self):
+        group = {**self.GROUP, "__context": {"group_by": ["user_id"]}, "__made_up_key": "x"}
+        assert render_record(group) == render_record(self.GROUP)
+
+    def test_group_values_and_aggregates_are_left_alone(self):
+        lines = render_record(self.GROUP).splitlines()
+        assert "  state: draft" in lines
+        assert "  user_id: Marc Demo (#5)" in lines
+        assert "  amount_total: 2145.0" in lines
+
+
 class TestRenderRecords:
     def test_no_match_is_stated_plainly(self):
         assert render_records("res.partner", []) == "No res.partner record matches."

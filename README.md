@@ -190,19 +190,16 @@ Search, count, and group:
 3 sale.order grouped by state records:
 
   state: draft
-  __count: 4
+  count: 4
   amount_total: 5470.0
-  __domain: ['state', '=', 'draft']
 
   state: sale
-  __count: 15
+  count: 15
   amount_total: 17670.5
-  __domain: ['state', '=', 'sale']
 
   state: sent
-  __count: 1
+  count: 1
   amount_total: 1740.0
-  __domain: ['state', '=', 'sent']
 ```
 
 ```text
@@ -212,33 +209,28 @@ Search, count, and group:
 
   state: draft
   user_id: Marc Demo (#5)
-  __count: 2
+  count: 2
   amount_total: 2145.0
-  __domain: &, ['state', '=', 'draft'], ['user_id', '=', 5]
 
   state: draft
   user_id: Mitchell Admin (#2)
-  __count: 2
+  count: 2
   amount_total: 3325.0
-  __domain: &, ['state', '=', 'draft'], ['user_id', '=', 2]
 
   state: sale
   user_id: Marc Demo (#5)
-  __count: 11
+  count: 11
   amount_total: 10027.0
-  __domain: &, ['state', '=', 'sale'], ['user_id', '=', 5]
 
   state: sale
   user_id: Mitchell Admin (#2)
-  __count: 4
+  count: 4
   amount_total: 7643.5
-  __domain: &, ['state', '=', 'sale'], ['user_id', '=', 2]
 
   state: sent
   user_id: Mitchell Admin (#2)
-  __count: 1
+  count: 1
   amount_total: 1740.0
-  __domain: &, ['state', '=', 'sent'], ['user_id', '=', 2]
 ```
 
 A malformed domain says what is wrong with it:

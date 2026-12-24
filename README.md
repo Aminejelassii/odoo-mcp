@@ -1,5 +1,7 @@
 # odoo-mcp
 
+[![CI](https://github.com/Aminejelassii/odoo-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aminejelassii/odoo-mcp/actions/workflows/ci.yml?query=branch%3Amain)
+
 An MCP server that lets a language model query an Odoo database, and not change one.
 
 Connecting a model to an ERP is easy. The hard part is that an ERP is also a ledger,
